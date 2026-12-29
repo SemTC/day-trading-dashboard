@@ -1,10 +1,10 @@
-"""Semra Global Market Desk: single-file, research-only Streamlit app."""
+"""Global Market Desk: single-file, research-only Streamlit app."""
 import math
 import pandas as pd
 import streamlit as st
 import yfinance as yf
 
-st.set_page_config(page_title="Semra Global Market Desk", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Global Market Desk", page_icon="📊", layout="wide")
 
 STOCKS = {
     "NVDA": ("NVIDIA", "US", "Technology"),
@@ -29,7 +29,7 @@ STOCKS = {
     "ETH-USD": ("Ethereum", "Crypto", "Cryptocurrency"),
 }
 
-st.title("📊 Semra Global Market Desk")
+st.title("📊 Global Market Desk")
 st.caption("Minervini Investing + Day Trading | Research only, no brokerage orders")
 st.warning("Prices come from a third-party source and can be delayed, unavailable or inaccurate. Technical labels are research observations, not buy/sell instructions. Confirm figures independently before making decisions.")
 
