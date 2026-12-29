@@ -1,220 +1,207 @@
-"""Global Market Desk: single-file, research-only Streamlit app."""
+"""Global Market Desk v3. Research-only multi-section Streamlit application."""
 import math
 import pandas as pd
 import streamlit as st
 import yfinance as yf
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+from analytics import indicators, classify, minervini_checks, finite
 
-st.set_page_config(page_title="Global Market Desk", page_icon="📊", layout="wide")
+st.set_page_config(page_title='Global Market Desk',page_icon='📈',layout='wide')
+PRIMARY={'NVDA':('NVIDIA','US','USD','AI / Semiconductors'),
+'MSFT':('Microsoft','US','USD','AI / Software'),'AAPL':('Apple','US','USD','Consumer'),
+'AMD':('AMD','US','USD','Semiconductors'),'PLTR':('Palantir','US','USD','AI'),
+'CRWD':('CrowdStrike','US','USD','Cybersecurity'),'PANW':('Palo Alto Networks','US','USD','Cybersecurity'),
+'TSLA':('Tesla','US','USD','Consumer'),'AMZN':('Amazon','US','USD','Retail / Cloud'),
+'LLY':('Eli Lilly','US','USD','Pharmaceuticals'),'JPM':('JPMorgan','US','USD','Finance'),
+'ASML.AS':('ASML','Netherlands','EUR','Semiconductors'),'SAP.DE':('SAP','Germany','EUR','Software'),
+'SIE.DE':('Siemens','Germany','EUR','Industrials'),'MC.PA':('LVMH','France','EUR','Consumer'),
+'AIR.PA':('Airbus','France','EUR','Industrials'),'ADYEN.AS':('Adyen','Netherlands','EUR','Finance'),
+'OR.PA':("L'Oréal",'France','EUR','Consumer'),'ENI.MI':('Eni','Italy','EUR','Energy'),
+'ITX.MC':('Inditex','Spain','EUR','Consumer'),'NOVO-B.CO':('Novo Nordisk','Denmark','DKK','Pharmaceuticals'),
+'AZN.L':('AstraZeneca','UK','GBp','Pharmaceuticals'),'SHEL.L':('Shell','UK','GBp','Energy'),
+'NESN.SW':('Nestlé','Switzerland','CHF','Consumer'),'NOVN.SW':('Novartis','Switzerland','CHF','Pharmaceuticals'),
+'7203.T':('Toyota','Japan','JPY','Consumer'),'SHOP.TO':('Shopify','Canada','CAD','Technology'),
+'BHP.AX':('BHP','Australia','AUD','Materials'),'BTC-USD':('Bitcoin','Crypto','USD','Crypto'),
+'ETH-USD':('Ethereum','Crypto','USD','Crypto')}
 
-STOCKS = {
-    "NVDA": ("NVIDIA", "US", "Technology"),
-    "MSFT": ("Microsoft", "US", "Technology"),
-    "AAPL": ("Apple", "US", "Consumer / Technology"),
-    "AMD": ("AMD", "US", "Semiconductors"),
-    "PLTR": ("Palantir", "US", "AI / Software"),
-    "CRWD": ("CrowdStrike", "US", "Cybersecurity"),
-    "PANW": ("Palo Alto Networks", "US", "Cybersecurity"),
-    "TSLA": ("Tesla", "US", "Consumer"),
-    "SAP.DE": ("SAP", "Germany", "Software"),
-    "ASML.AS": ("ASML", "Netherlands", "Semiconductors"),
-    "MC.PA": ("LVMH", "France", "Consumer"),
-    "AZN.L": ("AstraZeneca", "UK", "Pharmaceuticals"),
-    "SIE.DE": ("Siemens", "Germany", "Industrials"),
-    "NESN.SW": ("Nestlé", "Switzerland", "Consumer"),
-    "NOVN.SW": ("Novartis", "Switzerland", "Pharmaceuticals"),
-    "7203.T": ("Toyota", "Japan", "Consumer"),
-    "SHOP.TO": ("Shopify", "Canada", "Technology"),
-    "BHP.AX": ("BHP", "Australia", "Materials"),
-    "BTC-USD": ("Bitcoin", "Crypto", "Cryptocurrency"),
-    "ETH-USD": ("Ethereum", "Crypto", "Cryptocurrency"),
-}
+@st.cache_data(ttl=900,show_spinner=False)
+def fetch(symbol,period,interval):
+    data=yf.download(symbol,period=period,interval=interval,auto_adjust=True,progress=False,threads=False)
+    return indicators(data,intraday=interval!='1d')
 
-st.title("📊 Global Market Desk")
-st.caption("Minervini Investing + Day Trading | Research only, no brokerage orders")
-st.warning("Prices come from a third-party source and can be delayed, unavailable or inaccurate. Technical labels are research observations, not buy/sell instructions. Confirm figures independently before making decisions.")
+def line(fig,x,y,name,color,dash=None):
+    fig.add_trace(go.Scatter(x=x,y=y,name=name,line=dict(color=color,width=1.6,dash=dash or 'solid')),row=1,col=1)
 
-if "added_symbols" not in st.session_state:
-    st.session_state.added_symbols = []
+def chart(df,intraday):
+    last=df.tail(200 if not intraday else 180)
+    fig=make_subplots(rows=3,cols=1,shared_xaxes=True,vertical_spacing=.04,
+        row_heights=[.65,.18,.17],subplot_titles=('Price, trend and levels','Volume','RSI and MACD momentum'))
+    fig.add_trace(go.Candlestick(x=last.index,open=last.Open,high=last.High,low=last.Low,close=last.Close,name='Candles'),row=1,col=1)
+    for k,color in [('EMA9','#05a3a3'),('EMA20','#e89a18'),('SMA50','#387ad0'),('SMA200','#9c62d3')]:
+        if k!='SMA200' or not intraday: line(fig,last.index,last[k],k,color)
+    su=finite(df.iloc[-1],'Support_20');re=finite(df.iloc[-1],'Resistance_20')
+    if su is not None:fig.add_hline(y=su,line_color='#259458',line_dash='dot',annotation_text='Previous 20-bar support',row=1,col=1)
+    if re is not None:fig.add_hline(y=re,line_color='#cf4c48',line_dash='dot',annotation_text='Previous 20-bar resistance',row=1,col=1)
+    if intraday:line(fig,last.index,last.VWAP,'Session VWAP','#784b9e')
+    colors=['#31906c' if c>=o else '#c95656' for o,c in zip(last.Open,last.Close)]
+    fig.add_trace(go.Bar(x=last.index,y=last.Volume,marker_color=colors,name='Volume'),row=2,col=1)
+    fig.add_trace(go.Scatter(x=last.index,y=last.RSI14,name='RSI 14',line=dict(color='#2258a1')),row=3,col=1)
+    fig.add_trace(go.Scatter(x=last.index,y=last.MACD_hist,name='MACD histogram',line=dict(color='#da903e'),visible='legendonly'),row=3,col=1)
+    fig.add_hline(y=70,line_dash='dot',line_color='#bc6060',row=3,col=1)
+    fig.add_hline(y=30,line_dash='dot',line_color='#5d997f',row=3,col=1)
+    fig.update_layout(height=730,template='plotly_white',xaxis_rangeslider_visible=False,
+                      legend=dict(orientation='h',y=1.08),margin=dict(l=20,r=20,t=80,b=20))
+    return fig
+
+def fmt(n):return f'{n:,.2f}' if n is not None and math.isfinite(n) else 'Unavailable'
+
+st.title('📈 Global Market Desk')
+st.caption('Global scanner first • Minervini Investing • Day Trading • Technical explanations and level-based research')
+st.warning('Research only. Quotes may be delayed, missing or misidentified. A bullish/bearish colour explains technical alignment, not future direction or a buy/sell order. No IBKR connection or account trading.')
+if 'added' not in st.session_state:st.session_state.added=[]
 with st.sidebar:
-    st.header("Navigation")
-    section = st.radio("Choose your dashboard", ["Global Overview", "Minervini Investing", "Day Trading"], index=0)
-    st.divider()
-    st.subheader("Add a symbol")
-    new_sym = st.text_input("Ticker (for example, SAP.DE)", "").strip().upper()
-    if st.button("Add to watchlist"):
-        if new_sym and new_sym not in STOCKS and new_sym not in st.session_state.added_symbols:
-            st.session_state.added_symbols.append(new_sym)
-            st.success(f"Added {new_sym}")
-        elif not new_sym:
-            st.info("Enter a ticker first.")
-        else:
-            st.info("Ticker is already listed.")
-    st.caption("Custom tickers stay in this browser session; no personal details are stored.")
+    page=st.radio('Section',['🌍 Global Overview','🏆 Minervini Investing','⚡ Day Trading','🎯 Risk and Paper Journal'])
+    symbol=st.text_input('Add a stock or crypto ticker').upper().strip()
+    if st.button('Add ticker'):
+        if symbol and all(ch.isalnum() or ch in '-._^=' for ch in symbol) and len(symbol)<22:
+            if symbol not in PRIMARY and symbol not in st.session_state.added:st.session_state.added.append(symbol);st.success('Added for this session')
+        else:st.error('Enter a valid ticker, for example ASML.AS')
+    st.caption('New symbols are only stored during this browser session.')
+    if st.button('Refresh available market data'):
+        fetch.clear();st.rerun()
 
-symbols = list(STOCKS) + st.session_state.added_symbols
-regions = sorted(set(v[1] for v in STOCKS.values()) | {"Other"})
-if section == "Global Overview":
-    chosen_regions = st.multiselect("Filter by market", regions, default=regions)
-    candidate = [s for s in symbols if (STOCKS[s][1] if s in STOCKS else "Other") in chosen_regions]
-else:
-    candidate = symbols
-if section == "Global Overview":
-    st.markdown("**Full instrument watchlist (visible even if prices cannot be retrieved)**")
-    st.dataframe(pd.DataFrame([
-        {"Ticker": s, "Company / asset": STOCKS.get(s, (s, "Other", "Other"))[0],
-         "Market": STOCKS.get(s, (s, "Other", "Other"))[1],
-         "Theme": STOCKS.get(s, (s, "Other", "Other"))[2]}
-        for s in candidate
-    ]), hide_index=True, use_container_width=True)
-    st.caption("Choose a small number of instruments below to retrieve historical prices and technical checks.")
-selected = st.multiselect("Assets to research (loads external market data)", candidate,
-                          default=candidate[:5] if section == "Global Overview" else candidate[:4])
-
-@st.cache_data(ttl=900, show_spinner=False)
-def load_data(symbol, period, interval):
-    data = yf.download(symbol, period=period, interval=interval, auto_adjust=True,
-                       progress=False, threads=False)
-    if data is None or data.empty:
-        return pd.DataFrame()
-    # yfinance can return a column MultiIndex even for a single ticker.
-    if isinstance(data.columns, pd.MultiIndex):
-        data.columns = data.columns.get_level_values(0)
-    return data.dropna(subset=["Close"]).copy()
-
-def simple_rsi(close, window=14):
-    diffs = close.diff()
-    up = diffs.clip(lower=0).ewm(alpha=1/window, adjust=False).mean()
-    down = (-diffs.clip(upper=0)).ewm(alpha=1/window, adjust=False).mean()
-    rs = up / down.replace(0, float("nan"))
-    return 100 - 100 / (1 + rs)
-
-def money(value):
-    return round(float(value), 3) if pd.notna(value) and math.isfinite(float(value)) else None
-
-if section in ("Global Overview", "Minervini Investing"):
-    st.subheader("🏆 Daily trend research")
-    st.caption("Daily candles; averages represent trading sessions, not calendar days. A complete Minervini analysis also requires other checks, including relative strength and fundamentals.")
-    entries = []
-    for sym in selected:
+universe={**PRIMARY,**{t:(t,'Other','Verify','Custom') for t in st.session_state.added}}
+if page=='🌍 Global Overview':
+    st.subheader('International watchlist')
+    regions=sorted({x[1] for x in universe.values()})
+    selected_regions=st.multiselect('Filter market or region',regions,default=regions)
+    display=[k for k,v in universe.items() if v[1] in selected_regions]
+    st.dataframe(pd.DataFrame([{'Ticker':s,'Company':universe[s][0],'Region':universe[s][1],
+                   'Indicative quote currency':universe[s][2],'Theme':universe[s][3]} for s in display]),
+            use_container_width=True,hide_index=True)
+    st.caption('Full watchlist above does not require an internet price feed. UK quotations can be in pence (GBp), not pounds. Verify each instrument with its market.')
+else:display=list(universe)
+section_day=page=='⚡ Day Trading'
+if page!='🎯 Risk and Paper Journal':
+    if section_day:
+        interval=st.selectbox('Intraday interval',['5m','15m','30m','60m'],index=0)
+        period='5d' if interval=='5m' else '1mo'
+        st.info('Intraday prices and VWAP derive from third-party candles. Session VWAP groups by the source timestamp date and may include extended hours; it is not an exchange-verified trading feed.')
+    else:interval='1d';period='2y'
+    initial=display[:5] if page=='🌍 Global Overview' else display[:4]
+    names=st.multiselect('Choose symbols to assess (limit 12 at once)',display,default=initial,max_selections=12)
+    rows=[];data={}
+    for s in names:
         try:
-            df = load_data(sym, "2y", "1d")
-            if len(df) < 220:
-                entries.append({"Ticker": sym, "Company": STOCKS.get(sym,(sym,"",""))[0], "Status": "Insufficient history"})
-                continue
-            close = df["Close"].astype(float)
-            ma50, ma150, ma200 = (close.rolling(n).mean().iloc[-1] for n in [50, 150, 200])
-            last=float(close.iloc[-1]); high=float(df["High"].tail(252).max()); low=float(df["Low"].tail(252).min())
-            # Seven explicitly stated checks; no universal buy/sell conclusions.
-            tests = [last>ma50, last>ma150, last>ma200, ma50>ma150, ma150>ma200,
-                     ma200>float(close.rolling(200).mean().iloc[-21]), last>=0.75*high]
-            score=sum(tests)
-            status = "Strong trend watch" if score==7 else ("Mixed trend" if score>=4 else "Weak trend watch")
-            entries.append({"Ticker":sym,"Company":STOCKS.get(sym,(sym,"",""))[0],
-                "Market":STOCKS.get(sym,("","Other",""))[1],"Date":str(df.index[-1].date()),
-                "Close":money(last),"MA50":money(ma50),"MA150":money(ma150),"MA200":money(ma200),
-                "52w high":money(high),"52w low":money(low),"Checks / 7":score,"Status":status})
-        except Exception:
-            entries.append({"Ticker":sym,"Company":STOCKS.get(sym,(sym,"",""))[0],"Status":"Data unavailable"})
-    if entries:
-        table=pd.DataFrame(entries)
-        st.dataframe(table, use_container_width=True, hide_index=True)
-        st.caption("Entry research: look for a confirmed breakout or constructive pullback with volume. Exit-risk research: failed breakout, break of support or weakening trend. These are scenarios, not orders.")
-    else:
-        st.info("Select at least one symbol.")
-    if selected:
-        detail=st.selectbox("Inspect asset chart", selected)
-        try:
-            hist=load_data(detail,"2y","1d")
-            if not hist.empty:
-                view=pd.DataFrame({"Close":hist["Close"],"MA50":hist["Close"].rolling(50).mean(),"MA200":hist["Close"].rolling(200).mean()})
-                st.line_chart(view.tail(252))
-                st.caption(f"Last daily candle: {hist.index[-1]}. Check your exchange's trading hours and quoted currency.")
-            else: st.info("No chart data returned for this symbol.")
-        except Exception: st.error("Chart unavailable. Try another ticker or again later.")
-
-else:
-    st.subheader("⚡ Day Trading research")
-    st.info("Intraday feeds can be delayed and may lack full exchange coverage. Nothing here places trades or connects to IBKR.")
-    span=st.selectbox("Chart interval", ["5m", "15m", "30m", "60m"], index=0)
-    period="5d" if span=="5m" else "1mo"
-    records=[]
-    intraday={}
-    for sym in selected:
-        try:
-            df=load_data(sym,period,span)
-            if len(df)<35:
-                records.append({"Ticker":sym,"Status":"Insufficient intraday data"}); continue
-            intraday[sym]=df
-            cl=df["Close"].astype(float); last=float(cl.iloc[-1]);e9=float(cl.ewm(span=9,adjust=False).mean().iloc[-1]);e20=float(cl.ewm(span=20,adjust=False).mean().iloc[-1])
-            rsi=float(simple_rsi(cl).iloc[-1]);
-            # The typical-price cumulative VWAP here is an approximation for the latest UTC date,
-            # not an exchange-session-adjusted VWAP or a validated execution benchmark.
-            latest_day=df.index[-1].date()
-            today_bars=df[["High","Low","Close","Volume"]][[x.date()==latest_day for x in df.index]]
-            vol=today_bars["Volume"].astype(float);typ=(today_bars["High"]+today_bars["Low"]+today_bars["Close"])/3
-            vwap=float((typ*vol).sum()/vol.sum()) if vol.sum()>0 else float("nan")
-            bullish=last>e9>e20 and pd.notna(vwap) and last>vwap and 50<=rsi<70
-            bearish=last<e9<e20 and pd.notna(vwap) and last<vwap and rsi<50
-            status="Bullish watch" if bullish else ("Bearish watch" if bearish else "Mixed / wait")
-            records.append({"Ticker":sym,"Last bar":str(df.index[-1]),"Close":money(last),"EMA9":money(e9),"EMA20":money(e20),"Approx. VWAP":money(vwap),"RSI14":money(rsi),"Status":status})
-        except Exception:
-            records.append({"Ticker":sym,"Status":"Data unavailable"})
-    if records: st.dataframe(pd.DataFrame(records),hide_index=True,use_container_width=True)
-    if intraday:
-        detail=st.selectbox("Inspect intraday chart",list(intraday))
-        df=intraday[detail]
-        st.line_chart(pd.DataFrame({"Close":df["Close"],"EMA9":df["Close"].ewm(span=9,adjust=False).mean(),"EMA20":df["Close"].ewm(span=20,adjust=False).mean()}))
-    st.caption("Entry research: consider confirmation above current levels and the spread. Exit-risk research: failure beneath EMA20 or support. VWAP is approximate and resets by data-source date, not independently verified session boundaries.")
+            df=fetch(s,period,interval); data[s]=df
+            cur=df.iloc[-1];assessment=classify(df,intraday=section_day)
+            if (pd.Timestamp.now(tz='UTC')-pd.Timestamp(df.index[-1]).tz_convert('UTC') if df.index.tz is not None else pd.Timestamp.now(tz='UTC')-pd.Timestamp(df.index[-1]).tz_localize('UTC')).days>8:
+                assessment={'label':'⚪ Stale data','score':None,'reasons':['Quote timestamp is old'],'risks':[]}
+            row={'Ticker':s,'Source time':str(df.index[-1]),'Close':fmt(finite(cur,'Close')),
+                 'Trend':assessment['label'],'Bullish checks / 6':assessment['score'],
+                 'Prior support 20':fmt(finite(cur,'Support_20')),'Prior resistance 20':fmt(finite(cur,'Resistance_20')),
+                 'MA50 / EMA50':fmt(finite(cur,'EMA50')),'RSI14':fmt(finite(cur,'RSI14')),
+                 'MACD histogram':fmt(finite(cur,'MACD_hist')),'ATR14':fmt(finite(cur,'ATR14')),
+                 'Relative volume':fmt(finite(cur,'Relative_volume'))}
+            if page=='🏆 Minervini Investing':
+                checks=minervini_checks(df);row['Minervini checks / 8']=sum(checks.values()) if checks else 'Not enough history'
+            rows.append(row)
+        except Exception as e:
+            rows.append({'Ticker':s,'Trend':'⚪ No assessment','Data note':str(e)[:130]})
+    if rows:
+        st.subheader('📊 Combined technical screener')
+        rows_df=pd.DataFrame(rows)
+        def colour_trend(v):
+            t=str(v)
+            if 'Bullish' in t:return 'background-color: #d4f5dc; color: #155d32; font-weight: bold'
+            if 'Bearish' in t:return 'background-color: #ffd8d5; color: #85211c; font-weight: bold'
+            if 'Mixed' in t:return 'background-color: #fff0be; color: #775200; font-weight: bold'
+            return 'background-color: #e5e7eb; color: #344054'
+        styled=rows_df.style.map(colour_trend,subset=['Trend'])
+        st.dataframe(styled,hide_index=True,use_container_width=True)
+        st.caption('Support and resistance use the previous 20 completed candles; MA50 refers to EMA50 in the overview. Indicators only describe historical price and volume behaviour.')
+    if data:
+        selected=st.selectbox('Select an asset for detailed analysis',list(data))
+        df=data[selected];last=df.iloc[-1];a=classify(df,intraday=section_day)
+        st.subheader(f'{selected} | {a["label"]}')
+        k1,k2,k3,k4=st.columns(4)
+        k1.metric('Last bar close',fmt(finite(last,'Close')))
+        k2.metric('Support • previous 20 bars',fmt(finite(last,'Support_20')))
+        k3.metric('Resistance • previous 20 bars',fmt(finite(last,'Resistance_20')))
+        k4.metric('ATR 14 • typical price range',fmt(finite(last,'ATR14')))
+        st.plotly_chart(chart(df,section_day),use_container_width=True)
+        col1,col2=st.columns(2)
+        with col1:
+            st.markdown('**🟢 Evidence of upward pressure**')
+            for reason in a.get('reasons',[]):st.write('✓',reason)
+            st.markdown('**🟠 Entry conditions to monitor, not orders**')
+            st.write('A sustained move above prior resistance with higher volume and supportive longer-term trend can strengthen a bullish interpretation.')
+            st.write('A measured pullback holding a moving average or prior support may suggest buyers are defending that area.')
+        with col2:
+            st.markdown('**🔴 Evidence of downward pressure**')
+            for reason in a.get('bear',[]):st.write('•',reason)
+            st.markdown('**🔴 Exit-risk / avoid-entry considerations**')
+            st.write('A failed breakout or close below prior support may suggest the prior trend is weakening. Define a risk threshold before paper testing.')
+            for reason in a.get('risks',[]):st.write('•',reason)
+        st.markdown('**Additional context**')
+        indicators_shown={
+          'EMA9 / EMA20 / EMA50': 'Short-term direction and whether faster averages lead slower averages.',
+          'SMA50 / SMA150 / SMA200': 'Longer-term trend alignment and possible trend deterioration.',
+          'RSI14': 'Momentum relative to recent gains and losses; 70/30 are caution zones, not timing guarantees.',
+          'MACD histogram': 'Difference between MACD and its signal line; momentum changes can be noisy.',
+          'ATR14': 'Volatility estimate, useful for comparing how far levels are from recent typical movement.',
+          'Bollinger Bands': '20-bar mean and two standard deviations; band touches are not predictions.',
+          'Volume and relative volume': 'Whether an observed move is accompanied by more or less activity than average.',
+          'Previous 20 / 50-bar support and resistance': 'Retrospective price zones, not precise future turning points.'}
+        if section_day:indicators_shown['VWAP']='Price compared with an approximate volume-weighted average for the source-defined date.'
+        with st.expander('How every indicator is interpreted'):
+            for k,v in indicators_shown.items():st.write(f'**{k}:** {v}')
+            st.write('Bollinger upper:',fmt(finite(last,'BB_upper')),'| Lower:',fmt(finite(last,'BB_lower')))
+            st.write('Previous 50-bar support:',fmt(finite(last,'Support_50')),'| resistance:',fmt(finite(last,'Resistance_50')))
+        if page=='🏆 Minervini Investing':
+            checks=minervini_checks(df)
+            st.subheader('Minervini-inspired longer-term trend checklist')
+            if checks:
+                for name,passed in checks.items():st.write(('🟢' if passed else '🔴'),name)
+                st.caption('This is an eight-condition price trend checklist, not the entire investing method. Fundamentals, liquidity and relative strength against the index are not automatically evaluated.')
+            else:st.info('Need at least 252 daily bars for the longer-term checklist.')
+    else:st.info('Choose a ticker, and check your network or the app logs if quotes do not load.')
 
 st.divider()
-with st.expander("Paper trade risk calculator (long positions only)"):
+with st.expander('🎯 Practice-only risk calculator and journal',expanded=page=='🎯 Risk and Paper Journal'):
     a,b,c=st.columns(3)
-    capital=a.number_input("Hypothetical capital",min_value=0.0,value=0.0,step=100.0)
-    risk_pct=b.number_input("Maximum risk (%)",min_value=0.0,max_value=100.0,value=0.5,step=0.1)
-    entry=c.number_input("Hypothetical entry price",min_value=0.0,value=0.0)
+    capital=a.number_input('Hypothetical capital',min_value=0.,value=0.,step=100.,format='%.2f')
+    pct=b.number_input('Trade risk (%)',min_value=0.,max_value=100.,value=.5,step=.1)
+    entry=c.number_input('Hypothetical long entry price',min_value=0.,value=0.,format='%.2f')
     d,e,f=st.columns(3)
-    stop=d.number_input("Hypothetical stop price",min_value=0.0,value=0.0)
-    target=e.number_input("Hypothetical target price",min_value=0.0,value=0.0)
-    fee=f.number_input("Estimated round-trip fee + slippage per share",min_value=0.0,value=0.0)
-    if capital>0 and entry>stop>0 and target>entry and risk_pct>0:
-        per_share=entry-stop+fee
-        units=max(0,min(math.floor(capital/entry),math.floor(capital*risk_pct/100/per_share)))
-        expected_gain=units*(target-entry-fee)
-        st.write(f"Risk budget: {capital*risk_pct/100:,.2f} | Whole shares: {units} | Estimated planned loss: {units*per_share:,.2f} | Estimated outcome at target: {expected_gain:,.2f} (all figures in the entered quote currency)")
-        st.caption("Gap losses, currency conversion, taxes and unexpected costs are not modelled.")
-    else:
-        st.info("Enter capital, entry, stop below entry, and target above entry to calculate a hypothetical trade.")
-
-with st.expander("Paper trading journal (session only)"):
-    if "paper_trades" not in st.session_state:
-        st.session_state.paper_trades = []
-    with st.form("journal_entry", clear_on_submit=True):
-        c1, c2, c3 = st.columns(3)
-        ticker = c1.text_input("Symbol").strip().upper()
-        side = c2.selectbox("Practice side", ["Long", "Short"])
-        traded_on = c3.date_input("Practice date")
-        c4, c5, c6 = st.columns(3)
-        entry_price = c4.number_input("Entry", min_value=0.0, value=0.0, key="journal_entry_price")
-        exit_price = c5.number_input("Exit", min_value=0.0, value=0.0, key="journal_exit_price")
-        quantity = c6.number_input("Units", min_value=0, value=0, step=1)
-        fee_total = st.number_input("Total practice costs", min_value=0.0, value=0.0)
-        reason = st.text_input("Why did you consider this trade?")
-        save = st.form_submit_button("Add paper trade")
-    if save:
-        if ticker and entry_price > 0 and exit_price > 0 and quantity > 0:
-            gross = (exit_price - entry_price) * quantity * (1 if side == "Long" else -1)
-            st.session_state.paper_trades.append({
-                "Date": str(traded_on), "Symbol": ticker, "Side": side, "Entry": entry_price,
-                "Exit": exit_price, "Units": quantity, "Costs": fee_total,
-                "Result in quote currency": round(gross - fee_total, 2), "Reason": reason
-            })
-            st.success("Practice trade added. Download the CSV to keep a permanent copy.")
-        else:
-            st.warning("Enter a symbol, positive entry and exit prices, and at least one unit.")
-    if st.session_state.paper_trades:
-        journal_df = pd.DataFrame(st.session_state.paper_trades)
-        st.dataframe(journal_df, hide_index=True, use_container_width=True)
-        st.download_button("Download practice journal CSV", journal_df.to_csv(index=False).encode("utf-8"),
-                           "semra_paper_trading_journal.csv", "text/csv")
-    else:
-        st.caption("There are no practice trades yet. Entries are not saved when your session ends unless you download the CSV.")
+    stop=d.number_input('Long stop below entry',min_value=0.,value=0.,format='%.2f')
+    target=e.number_input('Target above entry',min_value=0.,value=0.,format='%.2f')
+    costs=f.number_input('Estimated fee and slippage per unit',min_value=0.,value=0.,format='%.2f')
+    if capital>0 and pct>0 and 0<stop<entry<target:
+        unitrisk=entry-stop+costs
+        qty=max(0,min(int(capital/entry),int(capital*pct/100/unitrisk)))
+        st.info(f'Paper position: {qty:,} whole shares | Estimated stop loss including costs: {qty*unitrisk:,.2f} | Estimated target outcome: {qty*(target-entry-costs):,.2f} (quote currency units)')
+    else:st.caption('Enter valid hypothetical prices and capital to assess position size. Gaps and unexpected slippage may exceed the modelled loss.')
+    if 'paper' not in st.session_state:st.session_state.paper=[]
+    with st.form('paper_journal',clear_on_submit=True):
+        j1,j2,j3=st.columns(3)
+        jt=j1.text_input('Paper symbol').strip().upper()
+        je=j2.number_input('Paper entry',min_value=0.,value=0.,key='je')
+        jx=j3.number_input('Paper exit',min_value=0.,value=0.,key='jx')
+        j4,j5,j6=st.columns(3)
+        jq=j4.number_input('Paper units',min_value=0,value=0,step=1)
+        jf=j5.number_input('Total fees',min_value=0.,value=0.)
+        side=j6.selectbox('Side',['Long','Short'])
+        reason=st.text_input('Research note')
+        submit=st.form_submit_button('Add paper trade')
+    if submit:
+        if jt and je>0 and jx>0 and jq>0:
+            net=((jx-je) if side=='Long' else (je-jx))*jq-jf
+            st.session_state.paper.append({'Symbol':jt,'Side':side,'Entry':je,'Exit':jx,'Units':jq,'Fees':jf,'Net, quote currency':round(net,2),'Note':reason})
+        else:st.warning('Provide symbol, positive entry/exit and units.')
+    if st.session_state.paper:
+        paper=pd.DataFrame(st.session_state.paper)
+        st.dataframe(paper,use_container_width=True,hide_index=True)
+        st.download_button('Download journal CSV',paper.to_csv(index=False).encode('utf-8'),'paper_journal.csv','text/csv')
+    st.caption('Practice journal is session-only; export before leaving. Do not enter confidential brokerage information on a public site.')
