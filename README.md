@@ -1,4 +1,4 @@
-# Semra Global Market Desk
+# Global Market Desk
 
 A complete replacement Streamlit app in a single `app.py` with three working sidebar sections: Global Overview, Minervini Investing, and Day Trading. Includes a paper-risk calculator and session-only paper trading journal.
 
