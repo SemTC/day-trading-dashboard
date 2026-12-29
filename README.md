@@ -1,4 +1,4 @@
-# Global Market Desk
+# Semra Global Market Desk
 
 **One Streamlit website with two sections:** 🏆 Minervini Investing and ⚡ Day Trading.
 
@@ -7,11 +7,11 @@ This is a NEW combined reconstruction. It does not automatically import the code
 ## Deploy using your existing GitHub + Streamlit account
 
 1. On GitHub, account **SemTC**, create a new **private** repository named `global-market-desk`. Using a new repository keeps your current investing dashboard safely unchanged.
-2. Extract `Global_Market_Desk_Combined.zip` on your computer.
+2. Extract `Semra_Global_Market_Desk_Combined.zip` on your computer.
 3. Upload the **five files** to the root of the new GitHub repository: `app.py`, `day_trading.py`, `minervini_investing.py`, `requirements.txt`, `README.md`. Commit changes. Do **not** upload the ZIP without extracting it.
 4. At https://share.streamlit.io/ sign in with GitHub and select **Create app** → **Yup, I have an app**.
 5. Enter repository: `SemTC/global-market-desk`; branch: `main`; main file path: `app.py`.
-6. Choose an available app URL, for example `global-market-desk`, and click **Deploy**.
+6. Choose an available app URL, for example `semra-global-market-desk`, and click **Deploy**.
 7. In app settings, verify sharing restrictions. A **private GitHub repository does not guarantee a private web app**; only use a private app setting if your Streamlit plan offers it. Test access from a signed-out browser. Do not publish account credentials or sensitive information.
 8. If Streamlit reports repository not found, confirm the repo exists, correct case, branch and permission for Streamlit to see private repositories. If deployment fails, review app logs.
 
