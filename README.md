@@ -1,4 +1,4 @@
-# Semra Global Market Desk
+# Global Market Desk
 
 **One Streamlit website with two sections:** 🏆 Minervini Investing and ⚡ Day Trading.
 
